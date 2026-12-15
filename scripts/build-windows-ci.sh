@@ -49,14 +49,32 @@ gt2_run=""
 for _ in $(seq 1 60); do
     sleep 2
     gt2_run="$(gh run list --workflow=release.yml --event=workflow_dispatch \
-        --branch "$gt2_ref" --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
+        --branch "$gt2_ref" --limit 1 --json databaseId --jq '.[0].databaseId // 0' 2>/dev/null)" \
+        || gt2_run=""
     [ "$gt2_run" != "$gt2_previous" ] && break
     gt2_run=""
 done
 [ -n "$gt2_run" ] || { echo 'The workflow run did not appear; check the Actions tab.' >&2; exit 1; }
 
 echo "Watching run $gt2_run..."
-gh run watch "$gt2_run" --exit-status
+# gh run watch aborts the whole build on a transient network error, so poll instead.
+gt2_last=""
+while :; do
+    gt2_state="$(gh run view "$gt2_run" --json status,conclusion \
+        --jq '.status + " " + (.conclusion // "")' 2>/dev/null)" || { sleep 15; continue; }
+    if [ "$gt2_state" != "$gt2_last" ]; then
+        echo "$gt2_state"
+        gt2_last="$gt2_state"
+    fi
+    case "$gt2_state" in
+        completed*) break ;;
+    esac
+    sleep 15
+done
+if [ "$gt2_state" != "completed success" ]; then
+    echo "Run $gt2_run finished: ${gt2_state#completed }" >&2
+    exit 1
+fi
 
 rm -rf "$gt2_out"
 gh run download "$gt2_run" --name release-windows-x64 --dir "$gt2_out"
