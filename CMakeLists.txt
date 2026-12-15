@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
+# Apple and Windows linkers resolve symbols from archives regardless of order, so
+# repeating static libraries only makes ld64 warn about duplicates.
+if(POLICY CMP0156)
+  cmake_policy(SET CMP0156 NEW)
+endif()
 project(gt2pc VERSION 1.1.1 LANGUAGES C CXX)
 configure_file(src/game/version.in.h ${CMAKE_CURRENT_BINARY_DIR}/release-version/gt2_version.h @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/release-version)
