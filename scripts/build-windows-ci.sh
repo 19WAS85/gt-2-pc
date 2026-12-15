@@ -26,7 +26,7 @@ done
 
 [ "$gt2_ref" != "HEAD" ] || { echo 'Detached HEAD; pass --ref <branch>' >&2; exit 2; }
 command -v gh >/dev/null 2>&1 || { echo 'GitHub CLI (gh) is required: https://cli.github.com' >&2; exit 1; }
-gh auth status >/dev/null 2>&1 || { echo "Run 'gh auth login' first." >&2; exit 1; }
+gh auth status --hostname github.com >/dev/null 2>&1 || { echo "Run 'gh auth login' first." >&2; exit 1; }
 
 if [ -z "$gt2_repo" ]; then
     gt2_url="$(git -C "$gt2_root" remote get-url fork 2>/dev/null \
