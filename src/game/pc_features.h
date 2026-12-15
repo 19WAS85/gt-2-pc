@@ -12,6 +12,7 @@ inline bool skipRaceReplays = false; // no automatic replay after a race finish 
 // blow-off + 20%, tyres + 10%) ride RaceAudio::SetPlayerGainEnabled, which only the live race turns on: replays and the
 // attract demo always keep the original mix.
 inline bool carSoundGain = true;
+inline bool visualDamage = true; // dents on the car bodies from race impacts (presentation only); the PC menu's Race settings page toggles it, GT2_VISUAL_DAMAGE=0 forces it off
 // GT2+'s stock-turbo Turbo section (Change Parts, 0x8005F7C8). Auto applies the mod's fix only on a GT2+ disc;
 // On applies it everywhere (A-Spec and retail included); Off keeps the retail menu on every disc.
 enum class TurboSectionFix : uint8_t { kAuto, kOn, kOff };

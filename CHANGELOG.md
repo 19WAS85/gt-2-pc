@@ -15,6 +15,9 @@
 - Add a Hood camera to the race camera cycle (cockpit -> hood -> chase near -> chase far -> hidden car): the eye rides the car body above the windshield header, pitched over the hood, and stays rigid over curbs. Keep the selected camera when loading older settings. ([#224](https://github.com/dubrovskiy-yevhen-stakelogic/gt-2-pc/pull/224))
 - Add CPU Handicap, Career laps and Career tyre wear settings. Preserve recorded options during replay playback, original lap counts at x1 and existing endurance tyre wear. ([#216](https://github.com/dubrovskiy-yevhen-stakelogic/gt-2-pc/pull/216))
 - Build cleanly with recent Clang versions that warn about memcpy into the career state block. ([#225](https://github.com/dubrovskiy-yevhen-stakelogic/gt-2-pc/pull/225))
+- Show subtle collision damage on every car in races: dents at wall and car-to-car impacts, cleared when the car is repaired in the pits. Enabled by default; toggle it in the PC menu's Race settings page (GT2_VISUAL_DAMAGE=0 still forces it off).
+- Show a brief white smoke puff at strong wall and car-to-car impacts, drawn additively from the same sprite pool as the tyre smoke and following the visual damage toggle.
+- Throw a few small dark shards from the same strong impacts; they fly, spin and shrink away, occluded by cars and the road like any other geometry.
 
 ## 1.1.1 - 2026-12-03
 

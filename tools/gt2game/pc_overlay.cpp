@@ -27,6 +27,7 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -213,6 +214,7 @@ void Save() {
         out << "vr_refresh=" << vrRefresh << "\nunlock_sim_events=" << int(gt2::pc::unlockSimulationEvents)
             << "\nsimulation_damage=" << int(gt2::pc::simulationDamage)
             << "\ncar_sound_gain=" << int(gt2::pc::carSoundGain)
+            << "\nvisual_damage=" << int(gt2::pc::visualDamage)
             << "\nexpanded_garage=" << int(gt2::pc::expandedGarage)
             << "\nskip_race_replays=" << int(gt2::pc::skipRaceReplays)
             << "\nturbo_section=" << int(gt2::pc::turboSectionFix) << "\n";
@@ -262,6 +264,7 @@ void LoadOverlaySettings(const std::string& basePath) {
     gt2::pc::SetUnlocks(false, false);
     gt2::pc::unlockSimulationEvents = false;
     gt2::pc::simulationDamage = false;
+    gt2::pc::visualDamage = true;
     gt2::pc::skipRaceReplays = false;
     gt2::pc::carSoundGain = true;
     gt2::pc::expandedGarage = false;
@@ -338,6 +341,7 @@ void LoadOverlaySettings(const std::string& basePath) {
         else if (key == "unlock_sim_events") gt2::pc::unlockSimulationEvents = value == "1";
         else if (key == "simulation_damage") gt2::pc::simulationDamage = value == "1";
         else if (key == "car_sound_gain") gt2::pc::carSoundGain = value == "1";
+        else if (key == "visual_damage") gt2::pc::visualDamage = value == "1";
         else if (key == "expanded_garage") gt2::pc::expandedGarage = value == "1";
         else if (key == "skip_race_replays") gt2::pc::skipRaceReplays = value == "1";
         else if (key == "turbo_section") gt2::pc::turboSectionFix = gt2::pc::TurboSectionFix(std::clamp(std::atoi(value.c_str()), 0, 2));
@@ -352,6 +356,8 @@ void LoadOverlaySettings(const std::string& basePath) {
         }
     }
     if (raceView < 0 && legacyOpenView) raceView = 4;
+    // Dev override: GT2_VISUAL_DAMAGE=0 forces the dents off regardless of the saved preference.
+    if (const char* off = std::getenv("GT2_VISUAL_DAMAGE"); off && off[0] == '0' && off[1] == '\0') gt2::pc::visualDamage = false;
     SetGraphicsFromOverlay(graphics);
     gt2::pc::SetUnlocks(courses, cars);
 }
@@ -1264,7 +1270,8 @@ void ShowSettingsMenu(GameWindow& window) {
                 "Career laps: x"+std::to_string(careerLapsMultiplier),
                 "Career tyre wear: "+(careerTyreWearScale ? "x"+std::to_string(careerTyreWearScale) : std::string("OFF")),
                 "CPU Handicap: "+std::string(aiCatchUp ? "ON" : "OFF"),
-                "CPU Skill: "+std::string(cpuVariation ? "Advanced" : "Original")};
+                "CPU Skill: "+std::string(cpuVariation ? "Advanced" : "Original"),
+                "Visual car damage: "+std::string(gt2::pc::visualDamage ? "ON" : "OFF")};
             if(racePhysicsLabel)rows.push_back(racePhysicsLabel());
             rows.push_back(std::string("Car sound: ")+(gt2::pc::carSoundGain ? "Gain" : "Original"));
             rows.push_back("Back");
@@ -1528,7 +1535,8 @@ void ShowSettingsMenu(GameWindow& window) {
                     }
                     if (selected == 12 && page == 2 && accept) { page = 0; selected = kMainOptions; }
                 } else if (page == 16) {
-                    const int physicsRow = racePhysicsLabel ? 6 : -1;
+                    const int physicsRow = racePhysicsLabel ? 7 : -1;
+                    const int visualDamageRow = 6;
                     const int carSoundRow = int(rows.size()) - 2; // the row above Back
                     if (selected==0 && direction) raceOpponents=gt2::shell::StepOpponentCount(raceOpponents,direction);
                     if (selected==1 && direction) raceOpponentSource=(raceOpponentSource+direction+3)%3;
@@ -1536,6 +1544,10 @@ void ShowSettingsMenu(GameWindow& window) {
                     if (selected==3 && direction) careerTyreWearScale=gt2::shell::StepTyreWearScale(careerTyreWearScale,direction);
                     if (selected==4 && direction) aiCatchUp=!aiCatchUp;
                     if (selected==5 && direction) cpuVariation=!cpuVariation;
+                    if (selected==visualDamageRow && direction) {
+                        gt2::pc::visualDamage = !gt2::pc::visualDamage;
+                        status = std::string("Saved. Visual car damage: ") + (gt2::pc::visualDamage ? "ON." : "OFF.") + " Applies from the next race.";
+                    }
                     if (selected==int(rows.size())-1 && accept) { page=0; selected=kMainRace; }
                     else if (selected==carSoundRow) {
                         if (direction) {
@@ -1544,7 +1556,7 @@ void ShowSettingsMenu(GameWindow& window) {
                         }
                     }
                     else if(selected==physicsRow && direction && racePhysicsToggle) status=racePhysicsToggle(direction);
-                    else status=selected==0 ? "Saved. Applies to the next Arcade race or GT Mode road event / championship."
+                    else if (selected!=visualDamageRow) status=selected==0 ? "Saved. Applies to the next Arcade race or GT Mode road event / championship."
                         : selected==1 ? "Saved. Opponent catalogue applies to offline Arcade races."
                         : selected==2 ? "Saved. Career laps apply to the next GT Mode event or championship race."
                         : selected==3 ? "Saved. Career tyre wear applies to the next GT Mode event or championship race."
