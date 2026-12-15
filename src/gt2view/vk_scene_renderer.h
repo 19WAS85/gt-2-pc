@@ -17,6 +17,27 @@
 
 namespace gt2view {
 
+// The composite pass's push block (the `Post` of shaders/composite.frag): the window's texel size, the FXAA
+// blend switch, the CAS sharpness (0 when the scene target is not upsampled) and the bloom strength (0 when
+// the bloom option is off, 0.85 when on). Mirrors the GLSL std430 layout exactly.
+struct PostParams {
+    float texel[2];
+    float fxaa;
+    float sharpen;
+    float bloomStrength;
+};
+static_assert(sizeof(PostParams) == 20 && sizeof(PostParams) <= 128, "The Post push block mirrors composite.frag");
+
+// The bloom chain's push block (the `BloomPass` of shaders/bloom.frag): the half-res texel size, the pass
+// selector (0 = bright-pass + downsample, 1 = horizontal Gaussian, 2 = vertical Gaussian) and the bright-pass
+// threshold (the 0.10 soft knee lives in the shader). Mirrors the GLSL std430 layout exactly.
+struct BloomPassParams {
+    float texel[2];
+    float mode;
+    float threshold;
+};
+static_assert(sizeof(BloomPassParams) == 16 && sizeof(BloomPassParams) <= 128, "The BloomPass push block mirrors bloom.frag");
+
 // Depth: reversed Z (clear 0, GREATER_OR_EQUAL, z_ndc = zNear / distance with an infinite far plane) - projections
 // must put zNear into the clip z row (see ReversedZ in the callers); 2D layers use z = 1 (always in front, later
 // quads over earlier ones).
@@ -72,6 +93,8 @@ public:
     // The mirror target of the last Draw/DrawStereo (the VR mirror pass uses the
     // same one), for hue and coverage audits.
     std::vector<uint8_t> MirrorForAudit();
+    // The offscreen image of the last Draw (RGBA bytes of the whole frame), for pixel tests.
+    std::vector<uint8_t> SceneForAudit();
     const auto& NativeEnvironmentItemsForAudit() const {return nativeEnvironmentFaces_;}
 
     // If screenshotPath is not empty the presented image is also saved as PNG. items[0, sceneItems) are the scene
@@ -170,6 +193,8 @@ private:
     std::vector<float> rectScratch_;
     std::vector<bool> vramKnown_;
     void WriteBuffer(Buffer& buffer, size_t offset, const void* data, size_t bytes);
+    // The distance fade UBO (fadeBuffer_) from clearColor and options_, once per frame before recording.
+    void UploadSceneFade();
     // Writes `count` vertices of `elementSize` bytes at the virtual index `first` (see vertexRuns_).
     void WriteVertices(Buffer& buffer, uint32_t first, uint32_t count, size_t elementSize, const void* data);
     void FlushFrameUploads(); // caller has waited for the frame fence
@@ -245,12 +270,12 @@ private:
     void BeginRenderPassTarget(const RenderTarget& target, const PassOptions& options);
     VkRenderPass GetRenderPass(VkFormat colorFormat, VkSampleCountFlagBits samples, bool resolve, uint32_t viewMask,
                                VkAttachmentLoadOp colorLoad, bool discardColor, bool storeDepth,
-                               VkImageView rateView = VK_NULL_HANDLE);
+                               VkImageView rateView = VK_NULL_HANDLE, bool withDepth = true);
     void DestroyFramebuffers();
     bool useDynamicRendering_ = false;
     // Render passes are shared by every pipeline/framebuffer of the same attachment set; framebuffers are rebuilt
     // whenever an image view is destroyed.
-    std::map<std::array<uint64_t, 8>, VkRenderPass> renderPasses_;
+    std::map<std::array<uint64_t, 9>, VkRenderPass> renderPasses_;
     std::map<std::array<uint64_t, 5>, VkFramebuffer> framebuffers_;
     void DrawScenePass(const std::vector<DrawItem>& items, size_t sceneItems, uint32_t imageIndex);
     void FinishFrame(uint32_t imageIndex, const std::string& screenshotPath); // capture, present
@@ -336,6 +361,34 @@ private:
     // the MSAA colour, the scene's depth.
     VkExtent2D sceneExtent_{};
     Image sceneColor_, sceneMsaa_, sceneDepth_;
+    // The edge-smoothing composite (composite.frag) replaces the scene -> window blit: its own descriptor set
+    // layout (scene colour + bloom source) and pipeline layout with the Post push block, written lazily when
+    // sceneColor_ is recreated (the BindRearView pattern).
+    VkDescriptorSetLayout compositeSetLayout_ = VK_NULL_HANDLE;
+    VkPipelineLayout compositePipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline compositePipeline_ = VK_NULL_HANDLE;
+    VkDescriptorSet compositeSet_ = VK_NULL_HANDLE;
+    VkImageView compositeSceneView_ = VK_NULL_HANDLE;
+    Image compositeBlack_; // the 1x1 black bloom source bound while the bloom option is off
+    Buffer compositeBlackUpload_;
+    bool compositeBlackPending_ = false;
+    void CreateCompositePipeline();
+    void EnsureCompositeSceneBinding();
+    void UploadCompositeBlack();
+    // The bloom chain feeding the composite (bloom.frag): two half-res images ping-ponged by three fullscreen
+    // draws between the scene resolve and the composite (bright-pass + downsample into bloomB_, the horizontal
+    // Gaussian over it into bloomA_, the vertical Gaussian over that into bloomB_, whose view the composite's
+    // bloom sampler binds when the option is on). Its own pipeline in the composite's shape (two samplers +
+    // the BloomPass push block), with one descriptor set per pass pinning that pass's source view.
+    Image bloomA_, bloomB_;
+    VkExtent2D bloomExtent_{};
+    VkDescriptorSetLayout bloomSetLayout_ = VK_NULL_HANDLE;
+    VkPipelineLayout bloomPipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline bloomPipeline_ = VK_NULL_HANDLE;
+    VkDescriptorSet bloomSets_[3] = {};
+    void CreateBloomPipeline();
+    void WriteBloomBindings();
+    void RecordBloomPass();
     static constexpr VkExtent2D kMirrorExtent{480, 128};
     Image mirrorColor_, mirrorMsaa_, mirrorMsaaDepth_, mirrorDepth_;
     bool mirrorInitialized_ = false, recordMirror_ = false;
@@ -449,6 +502,7 @@ private:
     VkSampler decodedSampler_ = VK_NULL_HANDLE;
     bool decodedInitialized_ = false;
     Buffer viewBuffer_; // the uniform buffer the stereo shader reads (set 0, binding 2)
+    Buffer fadeBuffer_; // the distance fade uniform (set 0, binding 15)
     Buffer nativeVertexBuffer_,nativeMaterialBuffer_;
 
     // Per-vertex UV rectangle of each vertex's triangle (min u, min v, max u, max v; texel units), filled by SetVertices
